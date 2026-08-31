@@ -13,9 +13,8 @@ export const normalizarCedula = (valor) => {
 // ---------- Resolver la ruta real de la primera hoja dentro del .xlsx ----------
 
 const resolverPrimeraHojaPath = async (zip) => {
-  // 1) Leer workbook.xml para obtener el r:id de la primera hoja
   const workbookFile = zip.file('xl/workbook.xml');
-  if (!workbookFile) return 'xl/worksheets/sheet1.xml'; // fallback
+  if (!workbookFile) return 'xl/worksheets/sheet1.xml';
 
   const workbookXml = await workbookFile.async('text');
   const workbookDoc = new DOMParser().parseFromString(workbookXml, 'application/xml');
@@ -26,7 +25,6 @@ const resolverPrimeraHojaPath = async (zip) => {
   const rId = primerSheet.getAttribute('r:id') || primerSheet.getAttribute('r:Id');
   if (!rId) return 'xl/worksheets/sheet1.xml';
 
-  // 2) Leer los rels para mapear el r:id al archivo físico real
   const relsFile = zip.file('xl/_rels/workbook.xml.rels');
   if (!relsFile) return 'xl/worksheets/sheet1.xml';
 
@@ -36,14 +34,12 @@ const resolverPrimeraHojaPath = async (zip) => {
   const rel = relNodes.find((r) => r.getAttribute('Id') === rId);
   if (!rel) return 'xl/worksheets/sheet1.xml';
 
-  const target = rel.getAttribute('Target'); // ej. "worksheets/sheet2.xml" o "/xl/worksheets/sheet2.xml"
+  const target = rel.getAttribute('Target');
   if (!target) return 'xl/worksheets/sheet1.xml';
 
-  // Target absoluto (empieza con "/"): ya es relativo a la raíz del paquete, se usa tal cual.
   if (target.startsWith('/')) {
     return target.slice(1);
   }
-  // Target relativo: es relativo a la carpeta xl/, así que hay que anteponerla.
   return `xl/${target}`;
 };
 
@@ -71,10 +67,6 @@ const obtenerValorCelda = (cell, sharedStrings) => {
 
 // ---------- Lectura de una columna específica de un .xlsx (vía JSZip) ----------
 
-/**
- * Lee un archivo .xlsx y extrae todos los valores de una columna (por letra),
- * detectando automáticamente la hoja real y soportando shared strings + inline strings.
- */
 export const leerColumnaXlsx = async (file, colLetra) => {
   const zip = await JSZip.loadAsync(file);
 
@@ -85,7 +77,6 @@ export const leerColumnaXlsx = async (file, colLetra) => {
   }
   const sheetXml = await sheetFile.async('text');
 
-  // sharedStrings para texto
   const sharedStringsFile = zip.file('xl/sharedStrings.xml');
   let sharedStrings = [];
   if (sharedStringsFile) {
@@ -103,7 +94,7 @@ export const leerColumnaXlsx = async (file, colLetra) => {
 
   const valores = [];
   cellNodes.forEach((cell) => {
-    const ref = cell.getAttribute('r'); // ej. "D23"
+    const ref = cell.getAttribute('r');
     if (!ref) return;
     const letraCol = ref.match(/[A-Z]+/)[0];
     if (letraCol !== colLetra) return;
@@ -122,7 +113,6 @@ export const leerCsv = (file) => {
     reader.onload = (e) => {
       try {
         let texto = e.target.result;
-        // Quita el BOM si viene incluido (típico de exportaciones de Sharepoint/Excel)
         texto = texto.replace(/^\uFEFF/, '');
 
         const lineas = texto
@@ -135,7 +125,6 @@ export const leerCsv = (file) => {
           return;
         }
 
-        // Detectar separador automáticamente entre coma (,) o punto y coma (;)
         const primeraLinea = lineas[0];
         const numComas = (primeraLinea.match(/,/g) || []).length;
         const numPuntoComas = (primeraLinea.match(/;/g) || []).length;
@@ -145,7 +134,6 @@ export const leerCsv = (file) => {
           linea.split(separador).map((c) => c.trim().replace(/^"|"$/g, ''))
         );
 
-        // Descarta encabezado si la primera columna no parece cédula numérica
         if (filas.length > 0) {
           const primeraCelda = normalizarCedula(filas[0][0]);
           if (primeraCelda.length === 0) {
@@ -172,17 +160,11 @@ export const leerCsv = (file) => {
 
 // ---------- Validación principal ----------
 
-/**
- * Compara el historial (.xlsx, columna D = cédulas) contra la lista exportada
- * de Sharepoint (.csv, columna A = cédulas, columna B = nombres).
- * Devuelve estadísticas detalladas, encontrados con nombre y faltantes con nombre.
- */
 export const validarEmpleados = async (historialFile, sharepointFile) => {
   if (!historialFile || !sharepointFile) {
     throw new Error('Debes cargar ambos archivos antes de validar.');
   }
 
-  // 1. Leer Historial (Excel, columna D)
   const cedulasHistorialRaw = await leerColumnaXlsx(historialFile, 'D');
   const cedulasHistorial = new Set(
     cedulasHistorialRaw.map(normalizarCedula).filter((c) => c.length > 0)
@@ -192,7 +174,6 @@ export const validarEmpleados = async (historialFile, sharepointFile) => {
     throw new Error('No se encontraron cédulas válidas en la columna D del archivo de historial.');
   }
 
-  // 2. Leer Sharepoint (CSV, columna A = cédula, columna B = nombre)
   const nombreArchivoSp = sharepointFile.name.toLowerCase();
   if (!nombreArchivoSp.endsWith('.csv')) {
     throw new Error('El archivo de Sharepoint debe ser un .csv (exportado desde Sharepoint).');
@@ -204,7 +185,6 @@ export const validarEmpleados = async (historialFile, sharepointFile) => {
     throw new Error('No se encontraron registros válidos en el archivo de Sharepoint.');
   }
 
-  // 3. Procesar coincidencias y faltantes
   const encontrados = [];
   const noEncontrados = [];
 
@@ -243,7 +223,6 @@ const escaparXml = (valor) =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;');
 
-// Convierte un número de columna (1, 2, 3...) a letra (A, B, C...)
 const numeroAColumna = (n) => {
   let letra = '';
   while (n > 0) {
@@ -254,8 +233,20 @@ const numeroAColumna = (n) => {
   return letra;
 };
 
-// Genera el XML de una hoja a partir de una matriz de filas (arrays de valores)
-const generarSheetXml = (filas, anchosCol = []) => {
+// Genera el XML de una hoja a partir de una matriz de filas (arrays de valores).
+// Estilos disponibles (por fila, en orden de prioridad):
+//   filasEncabezado -> s="1": negrita + borde completo (encabezado de tabla)
+//   filasCierre     -> s="3": borde izq/der/abajo, sin negrita (última fila, cierra la caja)
+//   filasBorde      -> s="2": borde solo izq/der, sin negrita (filas de datos intermedias)
+//   filasNegrita    -> s="4": negrita, sin borde (ej. título de la hoja)
+const generarSheetXml = (
+  filas,
+  anchosCol = [],
+  filasEncabezado = [],
+  filasBorde = [],
+  filasCierre = [],
+  filasNegrita = []
+) => {
   const colsXml = anchosCol.length
     ? `<cols>${anchosCol
         .map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`)
@@ -265,16 +256,28 @@ const generarSheetXml = (filas, anchosCol = []) => {
   const filasXml = filas
     .map((fila, filaIdx) => {
       const numFila = filaIdx + 1;
+      let styleAttr = '';
+      if (filasEncabezado.includes(filaIdx)) {
+        styleAttr = ' s="1"';
+      } else if (filasCierre.includes(filaIdx)) {
+        styleAttr = ' s="3"';
+      } else if (filasBorde.includes(filaIdx)) {
+        styleAttr = ' s="2"';
+      } else if (filasNegrita.includes(filaIdx)) {
+        styleAttr = ' s="4"';
+      }
+      const tieneEstilo = styleAttr !== '';
+
       const celdasXml = fila
         .map((valor, colIdx) => {
           const ref = `${numeroAColumna(colIdx + 1)}${numFila}`;
           if (valor === null || valor === undefined || valor === '') {
-            return '';
+            return tieneEstilo ? `<c r="${ref}"${styleAttr}/>` : '';
           }
           if (typeof valor === 'number' && Number.isFinite(valor)) {
-            return `<c r="${ref}"><v>${valor}</v></c>`;
+            return `<c r="${ref}"${styleAttr}><v>${valor}</v></c>`;
           }
-          return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${escaparXml(valor)}</t></is></c>`;
+          return `<c r="${ref}"${styleAttr} t="inlineStr"><is><t xml:space="preserve">${escaparXml(valor)}</t></is></c>`;
         })
         .join('');
       return `<row r="${numFila}">${celdasXml}</row>`;
@@ -287,7 +290,7 @@ const generarSheetXml = (filas, anchosCol = []) => {
 
 /**
  * Crea un .xlsx (Blob) con varias hojas, sin depender de librerías externas de Excel.
- * hojas: [{ nombre: 'Resumen', filas: [[...],[...]], anchosCol: [20, 40] }, ...]
+ * hojas: [{ nombre, filas, anchosCol, filasEncabezado, filasBorde, filasCierre, filasNegrita }, ...]
  */
 const crearWorkbookXlsx = async (hojas) => {
   const zip = new JSZip();
@@ -346,22 +349,74 @@ ${hojas
 </Relationships>`
   );
 
-  // Estilos mínimos (obligatorios para que el archivo sea válido)
+  // Estilos:
+  // borderId 0 -> sin borde
+  // borderId 1 -> borde completo (arriba/abajo/izq/der) -> encabezado
+  // borderId 2 -> solo izquierda/derecha (líneas verticales) -> filas de datos intermedias
+  // borderId 3 -> izquierda/derecha/abajo (cierra la caja) -> última fila de la tabla
+  //
+  // cellXfs[0] (s="0") -> normal, sin borde
+  // cellXfs[1] (s="1") -> negrita + borde completo (encabezado de tabla)
+  // cellXfs[2] (s="2") -> sin negrita + solo líneas verticales (filas de datos)
+  // cellXfs[3] (s="3") -> sin negrita + izq/der/abajo (cierre de la tabla)
+  // cellXfs[4] (s="4") -> negrita, sin borde (títulos sueltos)
   zip.file(
     'xl/styles.xml',
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-<fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>
+<fonts count="2">
+<font><sz val="11"/><name val="Calibri"/></font>
+<font><b/><sz val="11"/><name val="Calibri"/></font>
+</fonts>
 <fills count="1"><fill><patternFill patternType="none"/></fill></fills>
-<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
+<borders count="4">
+<border><left/><right/><top/><bottom/><diagonal/></border>
+<border>
+<left style="thin"><color indexed="64"/></left>
+<right style="thin"><color indexed="64"/></right>
+<top style="thin"><color indexed="64"/></top>
+<bottom style="thin"><color indexed="64"/></bottom>
+<diagonal/>
+</border>
+<border>
+<left style="thin"><color indexed="64"/></left>
+<right style="thin"><color indexed="64"/></right>
+<top/>
+<bottom/>
+<diagonal/>
+</border>
+<border>
+<left style="thin"><color indexed="64"/></left>
+<right style="thin"><color indexed="64"/></right>
+<top/>
+<bottom style="thin"><color indexed="64"/></bottom>
+<diagonal/>
+</border>
+</borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs>
+<cellXfs count="5">
+<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+<xf numFmtId="0" fontId="1" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1"/>
+<xf numFmtId="0" fontId="0" fillId="0" borderId="2" xfId="0" applyBorder="1"/>
+<xf numFmtId="0" fontId="0" fillId="0" borderId="3" xfId="0" applyBorder="1"/>
+<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>
+</cellXfs>
 <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 </styleSheet>`
   );
 
   hojas.forEach((h, i) => {
-    zip.file(`xl/worksheets/sheet${i + 1}.xml`, generarSheetXml(h.filas, h.anchosCol));
+    zip.file(
+      `xl/worksheets/sheet${i + 1}.xml`,
+      generarSheetXml(
+        h.filas,
+        h.anchosCol,
+        h.filasEncabezado || [],
+        h.filasBorde || [],
+        h.filasCierre || [],
+        h.filasNegrita || []
+      )
+    );
   });
 
   return zip.generateAsync({
@@ -375,24 +430,40 @@ ${hojas
 /**
  * Genera un .xlsx con 3 hojas: Resumen, Validados y No Encontrados,
  * construido a mano con JSZip (sin librerías externas de Excel).
+ * Título en negrita. Encabezado de tabla en negrita + borde completo.
+ * Filas de datos con líneas verticales, y la última fila cierra la tabla
+ * con un borde inferior (para que no se vea "abierta").
  */
 export const exportarResultadosExcel = async (resultados) => {
   if (!resultados || !resultados.encontrados) return;
 
+  const filasResumen = [
+    ['Total en Sharepoint', resultados.totalSharepoint],
+    ['Total en Historial', resultados.totalAlta],
+    ['Validados', resultados.encontrados.length],
+    ['No encontrados', resultados.no_encontrados.length],
+    ['Porcentaje de validación', `${resultados.porcentaje}%`],
+    ['Estado', resultados.estado],
+    ['Mensaje', resultados.mensajeEstado]
+  ];
+
+  // Filas 3..9 son los datos (7 filas). La última (9) cierra la tabla.
+  const inicioDatosResumen = 3;
+  const finDatosResumen = inicioDatosResumen + filasResumen.length - 1;
+
   const hojaResumen = {
     nombre: 'Resumen',
-    anchosCol: [26, 60],
+    anchosCol: [26, 100],
     filas: [
-      ['Informe de Validación de Empleados'],
-      [],
-      ['Total en Sharepoint', resultados.totalSharepoint],
-      ['Total en Historial', resultados.totalAlta],
-      ['Validados', resultados.encontrados.length],
-      ['No encontrados', resultados.no_encontrados.length],
-      ['Porcentaje de validación', `${resultados.porcentaje}%`],
-      ['Estado', resultados.estado],
-      ['Mensaje', resultados.mensajeEstado]
-    ]
+      ['Informe de Validación de Empleados'], // fila 0: título
+      [], // fila 1: separación, sin borde
+      ['Campo', 'Valor'], // fila 2: encabezado de la tabla
+      ...filasResumen // filas 3 en adelante: datos
+    ],
+    filasNegrita: [0], // título en negrita, sin borde
+    filasEncabezado: [2],
+    filasBorde: filasResumen.slice(0, -1).map((_, i) => i + inicioDatosResumen),
+    filasCierre: [finDatosResumen]
   };
 
   const hojaValidados = {
@@ -401,7 +472,10 @@ export const exportarResultadosExcel = async (resultados) => {
     filas: [
       ['Cedula', 'Nombre', 'Estado'],
       ...resultados.encontrados.map((e) => [e.cedula, e.nombre, 'VALIDADO'])
-    ]
+    ],
+    filasEncabezado: [0],
+    filasBorde: resultados.encontrados.slice(0, -1).map((_, i) => i + 1),
+    filasCierre: resultados.encontrados.length > 0 ? [resultados.encontrados.length] : []
   };
 
   const hojaNoEncontrados = {
@@ -410,7 +484,10 @@ export const exportarResultadosExcel = async (resultados) => {
     filas: [
       ['Cedula', 'Nombre', 'Estado'],
       ...resultados.no_encontrados.map((e) => [e.cedula, e.nombre, 'NO ENCONTRADO'])
-    ]
+    ],
+    filasEncabezado: [0],
+    filasBorde: resultados.no_encontrados.slice(0, -1).map((_, i) => i + 1),
+    filasCierre: resultados.no_encontrados.length > 0 ? [resultados.no_encontrados.length] : []
   };
 
   const blob = await crearWorkbookXlsx([hojaResumen, hojaValidados, hojaNoEncontrados]);

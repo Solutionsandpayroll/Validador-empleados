@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   FolderUp,
   Users,
@@ -10,7 +10,8 @@ import {
   CheckCircle2,
   XCircle,
   Loader2,
-  FileSpreadsheet
+  FileSpreadsheet,
+  RotateCcw
 } from 'lucide-react';
 import logoImage from './assets/logo.jpeg'; // Ajusta la ruta o el nombre según tu archivo real en assets
 import { validarEmpleados, exportarResultadosExcel } from './utils/validarEmpleados';
@@ -25,7 +26,16 @@ export default function App() {
   const [error, setError] = useState(null);
   const [resultado, setResultado] = useState(null); // objeto completo que devuelve validarEmpleados()
 
+  const resultadoRef = useRef(null);
+
   const ambosCargados = historialFile && sharepointFile;
+
+  // Hace scroll automático hacia el resultado cada vez que cambia
+  useEffect(() => {
+    if (resultado && resultadoRef.current) {
+      resultadoRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [resultado]);
 
   // ---------- Validación principal ----------
 
@@ -58,6 +68,18 @@ export default function App() {
     } finally {
       setIsExporting(false);
     }
+  };
+
+  // ---------- Reiniciar / cargar otros archivos ----------
+
+  const handleReiniciar = () => {
+    setHistorialFile(null);
+    setSharepointFile(null);
+    setResultado(null);
+    setError(null);
+    setIsValidating(false);
+    setIsExporting(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   return (
@@ -110,12 +132,12 @@ export default function App() {
         <div className="cards-grid">
           <div className="upload-card">
             <div className="card-header-info">
-              <h3><FolderUp size={18} className="icon-inline" /> Historial de Alta</h3>
+              <h3><FolderUp size={20} className="icon-inline" /> Historial de Alta</h3>
               <p>Archivo con el registro histórico de empleados (.xlsx)</p>
             </div>
             <div className="dropzone">
               <div className="cloud-icon">
-                <CloudUpload size={20} />
+                <CloudUpload size={28} />
               </div>
               <p className="file-name">{historialFile ? historialFile.name : 'Sin archivo seleccionado'}</p>
               <label className="file-btn">
@@ -132,12 +154,12 @@ export default function App() {
 
           <div className="upload-card">
             <div className="card-header-info">
-              <h3><Users size={18} className="icon-inline" /> Lista de Sharepoint</h3>
+              <h3><Users size={20} className="icon-inline" /> Lista de Sharepoint</h3>
               <p>Archivo con el listado actual de empleados (.csv)</p>
             </div>
             <div className="dropzone">
               <div className="cloud-icon">
-                <CloudUpload size={20} />
+                <CloudUpload size={28} />
               </div>
               <p className="file-name">{sharepointFile ? sharepointFile.name : 'Sin archivo seleccionado'}</p>
               <label className="file-btn">
@@ -164,6 +186,10 @@ export default function App() {
               <span className="btn-content">
                 <Loader2 size={16} className="icon-spin" /> Validando...
               </span>
+            ) : resultado ? (
+              <span className="btn-content">
+                <CheckCircle2 size={16} /> Validación Completada ✓
+              </span>
             ) : (
               'Iniciar Validación'
             )}
@@ -185,9 +211,22 @@ export default function App() {
 
         {/* Resultado */}
         {resultado && (
-          <div className="result-card">
+          <div className="result-card" ref={resultadoRef}>
+            {/* Banner de estado */}
+            <div className={`status-banner ${resultado.estado === 'EXITO' ? 'status-success' : 'status-warning'}`}>
+              {resultado.estado === 'EXITO' ? (
+                <CheckCircle2 size={20} className="icon-success" />
+              ) : (
+                <AlertTriangle size={20} className="icon-warning" />
+              )}
+              <p>
+                {resultado.estado === 'EXITO'
+                  ? '¡Validación exitosa!'
+                  : 'Validación completada con inconsistencias'}
+              </p>
+            </div>
+
             <div className="result-summary">
-              <CheckCircle2 size={20} className="icon-success" />
               <div>
                 <p className="result-summary-text">
                   <strong>{resultado.encontrados.length}</strong> de <strong>{resultado.totalSharepoint}</strong> empleados de Sharepoint fueron encontrados en el Historial de Alta.
@@ -204,8 +243,8 @@ export default function App() {
               </div>
             </div>
 
-            {/* Botón de exportar */}
-            <div className="export-section">
+            {/* Botones de exportar y reiniciar */}
+            <div className="export-section result-actions">
               <button
                 className="btn-secondary"
                 onClick={handleExportar}
@@ -220,6 +259,15 @@ export default function App() {
                     <FileSpreadsheet size={16} /> Exportar Informe a Excel
                   </span>
                 )}
+              </button>
+
+              <button
+                className="btn-ghost"
+                onClick={handleReiniciar}
+              >
+                <span className="btn-content">
+                  <RotateCcw size={16} /> Cargar Otros Archivos
+                </span>
               </button>
             </div>
 
